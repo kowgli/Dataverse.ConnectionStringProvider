@@ -82,6 +82,24 @@ string connectionString = ConnectionString.Get("Env=My_Project_ConnStr");
 
 The `Env=` prefix is case-insensitive. Surrounding whitespace is removed from the variable name, which follows the operating system's case rules. The provider returns a nonblank value unchanged and does not parse it as another source. An unset, empty, or whitespace-only variable fails resolution; in a fallback chain, the provider tries the next source.
 
+#### Persist the variable on Windows
+
+To set the variable system-wide, open **Command Prompt (`cmd.exe`) as Administrator** and run:
+
+```bat
+setx My_Project_ConnStr "Url=https://contoso.crm.dynamics.com" /M
+```
+
+Omit `/M` to persist the variable for your Windows account only. The example uses a dummy value to test the lookup, not to authenticate to Dataverse.
+
+`setx` does not update the current Command Prompt or any already-running app. Restart the terminal or IDE you use to launch the app, then check that the variable is visible without printing its value:
+
+```bat
+if defined My_Project_ConnStr echo My_Project_ConnStr is set
+```
+
+Keep using `Env=My_Project_ConnStr` in your app configuration. For a connection string that contains a real client secret, prefer [Azure Key Vault](#azure-key-vault-secret) over a system-wide environment variable.
+
 ### Azure Key Vault secret
 
 Store the complete Dataverse connection string as an Azure Key Vault secret, then provide the vault URL and secret name:
