@@ -1,10 +1,10 @@
 # Dataverse.ConnectionStringProvider
 
-A lightweight .NET Framework library that lets Dataverse applications accept a normal connection string, a path to a plain-text file containing it, or a reference to a secret stored in Azure Key Vault.
+A lightweight .NET Framework library that lets Dataverse applications accept a normal connection string, a path to a plain-text file, an environment variable, or a reference to an Azure Key Vault secret.
 
-Calling code passes the configured value to one method. The provider returns the original connection string, the trimmed contents of the specified file, or the secret retrieved securely from Key Vault.
+Calling code passes the configured value to one method. The provider returns the original connection string, the trimmed contents of the specified file, the environment variable value, or the secret retrieved securely from Key Vault. You can also configure multiple sources in fallback order.
 
-Current release: **1.3.0**.
+Current release: **1.4.0**.
 
 ## Installation
 
@@ -30,7 +30,7 @@ var configuredValue =
 string connectionString = ConnectionString.Get(configuredValue);
 ```
 
-If the value starts with neither `VaultUrl=` nor `File=` (case-insensitive), it is returned unchanged. Prefix detection does not trim leading whitespace; these prefixes must start at the first character.
+A standalone value that does not start with `VaultUrl=`, `File=`, or `Env=` (case-insensitive) is returned unchanged. Prefix detection for a standalone value does not trim leading whitespace.
 
 ### Connection string from a file
 
@@ -58,15 +58,29 @@ Expected format:
 File=<path-to-file>
 ```
 
-- The `File=` prefix is case-insensitive and must appear at the very beginning of the configured value, without leading whitespace or spaces around `=`. Supply a non-empty path; `File=` alone is not a valid file reference.
+- The `File=` prefix is case-insensitive and must appear at the beginning of its source entry, with no spaces around `=`. Supply a non-empty path; `File=` alone is not a valid file reference.
 - Relative paths are resolved against the application's current working directory, not necessarily its executable directory. The process must have permission to read the file.
-- Everything after `File=` is used as the path, unchanged. Do not wrap the path in quotes or append a semicolon or other configuration entries. Spaces within the path are supported, but the provider does not trim the path or expand environment variables.
-- Each call reads the entire file with `File.ReadAllText` and returns its contents after `Trim()`, removing leading and trailing whitespace, including a trailing newline. Internal whitespace is preserved. An empty or whitespace-only file returns an empty string.
-- The file should contain the connection string itself, not JSON, XML, or a `File=` assignment. Its contents are returned without validation or further resolution, even if they start with `File=` or `VaultUrl=`.
-- File-read errors, such as a missing file or insufficient permissions, propagate to the caller. There is no fallback to Azure Key Vault or to the original configured value.
+- After trimming the entry if it is part of a fallback chain, everything after `File=` is used as the path unchanged. Do not wrap the path in quotes or append a semicolon or other configuration entries. Spaces within the path are supported. The provider does not unquote the path or expand environment variables.
+- Each call reads the entire file with `File.ReadAllText` and returns its contents after `Trim()`, removing leading and trailing whitespace, including a trailing newline. Internal whitespace is preserved. An empty or whitespace-only file returns an empty string when used alone; in a fallback chain it is skipped.
+- The file should contain the connection string itself, not JSON, XML, or a `File=` assignment. Its contents are returned without validation or further resolution, even if they start with another source prefix.
+- File-read errors, such as a missing file or insufficient permissions, propagate to the caller when no fallback is configured.
 - File resolution does not require Azure CLI authentication and does not write informational console messages, regardless of `silent`.
 
 The file contains plaintext credentials. Restrict access to it and keep it out of source control.
+
+### Connection string from an environment variable
+
+Set an environment variable in the process running the application (or in the shell or service that launches it), then use `Env=<variable-name>`:
+
+```powershell
+$env:My_Project_ConnStr = 'Url=https://contoso.crm.dynamics.com;AuthType=ClientSecret;ClientId=example;ClientSecret=example'
+```
+
+```csharp
+string connectionString = ConnectionString.Get("Env=My_Project_ConnStr");
+```
+
+The `Env=` prefix is case-insensitive. Surrounding whitespace is removed from the variable name, which follows the operating system's case rules. The provider returns a nonblank value unchanged and does not parse it as another source. An unset, empty, or whitespace-only variable fails resolution; in a fallback chain, the provider tries the next source.
 
 ### Azure Key Vault secret
 
@@ -88,7 +102,25 @@ Expected format:
 VaultUrl=https://<vault-name>.vault.azure.net/;Key=<secret-name>
 ```
 
-Start the configuration with `VaultUrl=`, followed by `Key=<secret-name>`. Use the canonical key names shown above for compatibility with both packages.
+Start the Key Vault source with `VaultUrl=`, followed by `Key=<secret-name>`. Both field names are case-insensitive.
+
+### Fallback connection strings
+
+Separate sources with `||` to try them from left to right:
+
+```csharp
+var configuredValue =
+    "VaultUrl=https://contoso.vault.azure.net/; Key=DataverseConnectionString" +
+    " || Env=MyConnStr || File=connfile.txt";
+
+string connectionString = ConnectionString.Get(configuredValue);
+```
+
+In this example, the provider tries Key Vault first, then the environment variable, then the file. A failed lookup, blank result, or blank entry advances to the next source. The first nonblank result is returned. A direct connection string can also be used as a fallback; it is not validated, so put it last if you want the other sources tried first.
+
+Whitespace around each entry in a chain is ignored. `||` is reserved in the configured value and has no escape syntax. A `||` inside the value retrieved from a file, environment variable, or Key Vault secret is returned literally.
+
+If no source succeeds, the exception message includes details for each failed attempt in order. A standalone Key Vault failure exposes the underlying error details instead of a generic aggregate error.
 
 ### Console output
 
@@ -98,11 +130,11 @@ Pass `silent: true` to suppress informational console messages for direct values
 string connectionString = ConnectionString.Get(configuredValue, silent: true);
 ```
 
-The file branch is always silent. This option does not suppress exceptions.
+File and environment variable lookups do not write informational messages. This option does not suppress exceptions.
 
 ## Authentication
 
-Authentication is required only for Azure Key Vault references, not for direct connection strings or files.
+Authentication is required only for Azure Key Vault references, not for direct connection strings, files, or environment variables.
 
 Azure Key Vault access uses `Microsoft.Azure.Services.AppAuthentication`. Install the [Azure CLI](https://learn.microsoft.com/en-us/cli/azure/install-azure-cli?view=azure-cli-latest) if it is not already available. The current implementation authenticates local development through Azure CLI credentials:
 
@@ -123,19 +155,17 @@ Follow the displayed instructions to open the verification page on a device with
 Restore dependencies and build in Release mode. Every successful Release build creates:
 
 ```text
-ConnectionStringProvider\bin\NuGet\Dataverse.ConnectionStringProvider.1.3.0.nupkg
+ConnectionStringProvider\bin\NuGet\Dataverse.ConnectionStringProvider.1.4.0.nupkg
 ```
 
-The NuGet version comes from the compiled assembly version. Assembly version `1.3.0.0` produces package version `1.3.0`. Both `AssemblyVersion` and `AssemblyFileVersion` are `1.3.0.0` for this release.
+The NuGet version comes from the compiled assembly version. Assembly version `1.4.0.0` produces package version `1.4.0`. Both `AssemblyVersion` and `AssemblyFileVersion` are `1.4.0.0` for this release.
 
 The build uses `tools\nuget.exe`. Override its location with the `NuGetExePath` MSBuild property if necessary.
 
 ## Tests
 
-See the [test guide](INTEGRATION_TESTS.md) for local direct/file tests and Azure Key Vault integration-test setup.
+See the [test guide](INTEGRATION_TESTS.md) for local source and fallback tests and Azure Key Vault integration-test setup.
 
 ## License
 
 Licensed under the [MIT License](https://opensource.org/license/mit/).
-
-

@@ -4,7 +4,7 @@
     <id>Dataverse.ConnectionStringProvider</id>
     <version>$version$</version>
     <authors>Łukasz Grzybowski-Glikman</authors>
-    <description>Provides flexible Dataverse connection string resolution, allowing applications to use a connection string directly, read it from a plain-text file, or securely retrieve it from Azure Key Vault at runtime.</description>
+    <description>Resolves Dataverse connection strings from direct values, files, environment variables, or Azure Key Vault, with ordered fallbacks.</description>
     <license type="expression">MIT</license>
     <projectUrl>https://github.com/kowgli/Dataverse.ConnectionStringProvider</projectUrl>
     <repository type="git" url="https://github.com/kowgli/Dataverse.ConnectionStringProvider" />
@@ -23,4 +23,3 @@
     <file src="..\README.md" target="" />
   </files>
 </package>
-
